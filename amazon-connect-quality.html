@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Amazon Connect Quality Deep Dive</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800;900&display=swap');
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:'Inter',Arial,sans-serif;background:#f0f0f0;overflow:hidden}
+  .deck{width:100vw;height:100vh;position:relative}
+  .slide{display:none;width:100%;height:100%;position:absolute;top:0;left:0;padding:52px 64px;flex-direction:column;justify-content:center}
+  .slide.active{display:flex}
+
+  /* NAV */
+  .nav{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);display:flex;gap:12px;z-index:99}
+  .nav button{background:rgba(0,0,0,.15);border:none;color:#fff;padding:8px 20px;border-radius:20px;cursor:pointer;font-size:14px;font-family:'Inter',sans-serif;transition:.2s}
+  .nav button:hover{background:rgba(0,0,0,.3)}
+  .nav button.dark{color:#333;background:rgba(0,0,0,.1)}
+  .nav button.dark:hover{background:rgba(0,0,0,.2)}
+  .slide-counter{position:fixed;bottom:28px;right:32px;font-size:13px;z-index:99}
+
+  /* LYFT BRAND COLOURS */
+  .lyft-pink{color:#EA0B8C}
+  .lyft-purple{color:#6B3FA0}
+  bg-white{background:#fff}
+
+  /* TITLE SLIDE — white bg, black + pink headline */
+  .title-slide{background:#fff}
+  .title-slide .logo-badge{display:inline-flex;align-items:center;gap:8px;font-size:13px;font-weight:700;color:#555;letter-spacing:.5px;margin-bottom:28px}
+  .title-slide .logo-badge svg{width:36px}
+  .title-slide h1{font-size:58px;font-weight:900;color:#111;line-height:1.05;margin-bottom:20px}
+  .title-slide h1 span{background:#EA0B8C;color:#fff;padding:2px 10px;border-radius:4px;display:inline-block}
+  .title-slide .meta{font-size:15px;color:#777;margin-top:8px}
+  .title-slide .core-badge{display:inline-flex;align-items:center;gap:8px;margin-top:40px;font-size:13px;font-weight:700;color:#6B3FA0}
+
+  /* AGENDA */
+  .agenda-slide{background:#fff}
+  .agenda-slide h2{font-size:32px;font-weight:900;color:#111;margin-bottom:24px}
+  .agenda-list{list-style:none}
+  .agenda-list>li{padding:13px 0;border-bottom:1px solid #eee;font-size:17px;font-weight:600;color:#111;display:flex;align-items:flex-start;gap:10px}
+  .agenda-list>li::before{content:'●';color:#EA0B8C;font-size:10px;margin-top:5px;flex-shrink:0}
+  .agenda-list .sub-item{display:block;font-size:13px;font-weight:400;color:#888;margin-top:3px}
+
+  /* SECTION DIVIDER — dark navy */
+  .divider-slide{background:#1a2340;align-items:flex-start;justify-content:flex-end;padding-bottom:64px}
+  .divider-slide .tag{font-size:12px;letter-spacing:2px;text-transform:uppercase;color:rgba(255,255,255,.4);margin-bottom:12px}
+  .divider-slide h2{font-size:68px;font-weight:900;line-height:1;color:#fff}
+  .divider-slide h2 .pink{color:#EA0B8C}
+  .divider-slide h2 .purple{color:#a78bcc}
+
+  /* WHITE CONTENT SLIDES */
+  .content-white{background:#fff}
+  .content-white .eyebrow{font-size:11px;letter-spacing:2px;text-transform:uppercase;font-weight:700;color:#EA0B8C;margin-bottom:8px}
+  .content-white h2{font-size:30px;font-weight:900;color:#111;margin-bottom:6px}
+  .content-white p.lead{font-size:15px;color:#555;line-height:1.6;max-width:820px;margin-bottom:24px}
+
+  /* DARK NAVY CONTENT SLIDES */
+  .content-dark{background:#1a2340}
+  .content-dark .eyebrow{font-size:11px;letter-spacing:2px;text-transform:uppercase;font-weight:700;color:#EA0B8C;margin-bottom:8px}
+  .content-dark h2{font-size:30px;font-weight:900;color:#fff;margin-bottom:6px}
+  .content-dark p.lead{font-size:15px;color:rgba(255,255,255,.6);line-height:1.6;max-width:820px;margin-bottom:24px}
+
+  /* STAT CARDS */
+  .stat-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin-top:20px}
+  .stat-card{background:#f7f7f7;border-radius:12px;padding:26px 22px;border-left:4px solid #EA0B8C}
+  .stat-card h3{font-size:36px;font-weight:900;color:#EA0B8C;margin-bottom:6px}
+  .stat-card p{font-size:13px;color:#555;line-height:1.5}
+  .stat-card.dark-card{background:rgba(255,255,255,.07);border-left-color:#EA0B8C}
+  .stat-card.dark-card h3{color:#EA0B8C}
+  .stat-card.dark-card p{color:rgba(255,255,255,.6)}
+
+  /* GOALS */
+  .goals-grid{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:20px}
+  .goal-card{background:#f7f7f7;border-radius:12px;padding:22px 24px}
+  .goal-card .label{font-size:12px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:#EA0B8C;margin-bottom:8px}
+  .goal-card p{font-size:14px;color:#333;line-height:1.6}
+
+  /* CAPABILITY TABLE */
+  .cap-table{width:100%;border-collapse:collapse;margin-top:20px;font-size:13px}
+  .cap-table th{background:#f0e8f7;color:#6B3FA0;text-align:left;padding:11px 14px;font-size:12px;font-weight:700;letter-spacing:.5px}
+  .cap-table td{padding:11px 14px;border-bottom:1px solid #f0f0f0;color:#333;vertical-align:top}
+  .cap-table tr:hover td{background:#fafafa}
+  .badge{display:inline-block;padding:3px 10px;border-radius:20px;font-size:11px;font-weight:700}
+  .badge.green{background:#e6f9ed;color:#1a7a3a}
+  .badge.amber{background:#fff4e0;color:#b35c00}
+  .badge.red{background:#fde8e8;color:#c0392b}
+
+  /* LIMITATION CARDS */
+  .limit-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:20px}
+  .limit-card{background:#fff;border-radius:10px;padding:20px 22px;border-left:4px solid #EA0B8C;box-shadow:0 1px 4px rgba(0,0,0,.06)}
+  .limit-card h4{font-size:14px;font-weight:800;color:#111;margin-bottom:7px}
+  .limit-card p{font-size:13px;color:#555;line-height:1.55}
+
+  /* CONTACT LENS TOOLING */
+  .tooling-grid{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:20px;align-items:start}
+  .tool-block{background:#f7f7f7;border-radius:10px;padding:20px 22px}
+  .tool-block h4{font-size:13px;font-weight:800;color:#6B3FA0;margin-bottom:12px;text-transform:uppercase;letter-spacing:.5px}
+  .tool-block ul{list-style:none}
+  .tool-block ul li{font-size:13px;color:#333;padding:5px 0 5px 18px;position:relative;line-height:1.5}
+  .tool-block ul li::before{content:'✓';position:absolute;left:0;color:#EA0B8C;font-size:11px;font-weight:700}
+  .tool-block.dark-tool{background:rgba(255,255,255,.08)}
+  .tool-block.dark-tool h4{color:#c9a8e8}
+  .tool-block.dark-tool ul li{color:rgba(255,255,255,.75)}
+  .tool-block.dark-tool ul li::before{color:#EA0B8C}
+
+  /* MOCK SCREEN */
+  .mock-screen{background:#fff;border-radius:10px;padding:20px;border:1px solid #eee;font-size:12px;box-shadow:0 2px 8px rgba(0,0,0,.08)}
+  .mock-bar{background:#6B3FA0;border-radius:6px 6px 0 0;padding:8px 14px;margin:-20px -20px 16px;font-size:11px;color:rgba(255,255,255,.8);font-weight:600}
+  .mock-row{display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid #f5f5f5;color:#333}
+  .mock-row:last-child{border-bottom:none}
+  .mock-key{color:#999;font-size:11px}
+
+  /* FINDINGS */
+  .findings-grid{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:18px}
+  .finding-card{background:#fff;border-radius:10px;padding:20px 22px;box-shadow:0 1px 4px rgba(0,0,0,.06)}
+  .finding-card .find-label{font-size:11px;font-weight:800;letter-spacing:1.5px;text-transform:uppercase;margin-bottom:10px}
+  .finding-card ul{list-style:none}
+  .finding-card ul li{font-size:13px;color:#444;padding:5px 0 5px 16px;position:relative;line-height:1.5}
+  .finding-card ul li::before{content:'•';position:absolute;left:0;color:#EA0B8C}
+  .positive{border-top:3px solid #1a7a3a}
+  .positive .find-label{color:#1a7a3a}
+  .negative{border-top:3px solid #c0392b}
+  .negative .find-label{color:#c0392b}
+  .placeholder-text{color:#ccc !important}
+  .placeholder-num{color:rgba(234,11,140,.25) !important}
+
+  /* ROADMAP */
+  .roadmap{display:flex;gap:0;margin-top:32px;position:relative}
+  .roadmap::before{content:'';position:absolute;top:27px;left:40px;right:40px;height:3px;background:linear-gradient(90deg,#EA0B8C,#6B3FA0);z-index:0}
+  .rm-item{flex:1;text-align:center;position:relative;z-index:1}
+  .rm-dot{width:18px;height:18px;border-radius:50%;background:#EA0B8C;margin:18px auto 14px;border:3px solid #fff;box-shadow:0 0 0 2px #EA0B8C}
+  .rm-item:nth-child(2) .rm-dot{background:#6B3FA0;box-shadow:0 0 0 2px #6B3FA0}
+  .rm-item:nth-child(3) .rm-dot{background:#1a7a3a;box-shadow:0 0 0 2px #1a7a3a}
+  .rm-item:nth-child(4) .rm-dot{background:#b35c00;box-shadow:0 0 0 2px #b35c00}
+  .rm-label{font-size:11px;letter-spacing:1px;text-transform:uppercase;color:#999;margin-bottom:4px}
+  .rm-title{font-size:14px;font-weight:800;color:#111;margin-bottom:6px}
+  .rm-desc{font-size:12px;color:#666;padding:0 8px;line-height:1.5}
+  .callout-box{margin-top:28px;background:#fff4f9;border-radius:10px;padding:16px 22px;border-left:4px solid #EA0B8C}
+  .callout-box p{font-size:13px;color:#333;line-height:1.6}
+  .callout-box strong{color:#EA0B8C}
+</style>
+</head>
+<body>
+<div class="deck">
+
+  <!-- SLIDE 1: TITLE -->
+  <div class="slide title-slide active">
+    <div class="logo-badge">
+      <svg viewBox="0 0 48 20" fill="none"><text x="0" y="16" font-size="16" font-weight="900" fill="#EA0B8C" font-family="Arial">lyft</text></svg>
+      core product ops
+    </div>
+    <h1>Product Ops Deep Dive:<br><span>Amazon Connect Quality</span></h1>
+    <p style="font-size:16px;color:#777;margin-top:12px"><strong>Date:</strong> March 2026 &nbsp;&nbsp;|&nbsp;&nbsp; <strong>Presenters:</strong> SCC Support Quality</p>
+    <div class="core-badge">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="10" stroke="#6B3FA0" stroke-width="2"/><path d="M8 12l3 3 5-5" stroke="#6B3FA0" stroke-width="2" stroke-linecap="round"/></svg>
+      lyft core product ops
+    </div>
+  </div>
+
+  <!-- SLIDE 2: AGENDA -->
+  <div class="slide agenda-slide">
+    <div style="font-size:11px;letter-spacing:2px;text-transform:uppercase;font-weight:700;color:#EA0B8C;margin-bottom:8px">Overview</div>
+    <h2 style="font-size:32px;font-weight:900;color:#111;margin-bottom:20px">Agenda</h2>
+    <ul class="agenda-list">
+      <li>Current Quality Capabilities
+        <span class="sub-item">— Contact Lens, evaluations, scoring</span>
+      </li>
+      <li>Key Limitations
+        <span class="sub-item">— Where the platform falls short today</span>
+      </li>
+      <li>Agent &amp; Supervisor Tooling
+        <span class="sub-item">— CCP, Contact Lens console, dashboards</span>
+      </li>
+      <li>Early Findings &amp; Benchmarks</li>
+      <li>Roadmap &amp; Recommended Next Steps</li>
+    </ul>
+  </div>
+
+  <!-- SLIDE 3: DIVIDER -->
+  <div class="slide divider-slide">
+    <div class="tag">Section 02</div>
+    <h2>Current<br><span class="purple">Capabilities</span></h2>
+  </div>
+
+  <!-- SLIDE 7: CAPABILITY TABLE -->
+  <div class="slide content-white" style="justify-content:flex-start;padding-top:40px">
+    <div class="eyebrow">Amazon Connect – Quality Feature Map</div>
+    <h2>What the platform does today</h2>
+    <table class="cap-table">
+      <thead>
+        <tr>
+          <th>Capability</th>
+          <th>Module</th>
+          <th>Channel Support</th>
+          <th>Status</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Call Recording &amp; Playback</td>
+          <td>Connect Core</td>
+          <td>Voice</td>
+          <td><span class="badge green">GA</span></td>
+        </tr>
+        <tr>
+          <td>Conversation Transcription</td>
+          <td>Contact Lens</td>
+          <td>Voice, Chat</td>
+          <td><span class="badge green">GA</span></td>
+        </tr>
+        <tr>
+          <td>Sentiment &amp; Tone Analysis</td>
+          <td>Contact Lens</td>
+          <td>Voice, Chat</td>
+          <td><span class="badge green">GA</span></td>
+        </tr>
+        <tr>
+          <td>Automated Evaluation Forms</td>
+          <td>Contact Lens – QM</td>
+          <td>Voice, Chat</td>
+          <td><span class="badge green">GA</span></td>
+        </tr>
+        <tr>
+          <td>Manual Evaluation Forms</td>
+          <td>Contact Lens – QM</td>
+          <td>Voice, Chat</td>
+          <td><span class="badge green">GA</span></td>
+        </tr>
+        <tr>
+          <td>100% Audit Sample Coverage of Live Interactions Utilizing AI</td>
+          <td>Contact Lens</td>
+          <td>Voice, Chat</td>
+          <td><span class="badge green">GA</span></td>
+        </tr>
+        <tr>
+          <td>Screen Recording</td>
+          <td>Connect Core</td>
+          <td>Voice (softphone)</td>
+          <td><span class="badge amber">Preview</span></td>
+        </tr>
+        <tr>
+          <td>Generative AI Summarization</td>
+          <td>Contact Lens + Q</td>
+          <td>Voice, Chat</td>
+          <td><span class="badge green">GA</span></td>
+        </tr>
+        <tr>
+          <td>Custom Scoring / Weighted Rubrics</td>
+          <td>Contact Lens – QM</td>
+          <td>Voice, Chat</td>
+          <td><span class="badge amber">Limited</span></td>
+        </tr>
+        <tr>
+          <td>Email Channel QM</td>
+          <td>Contact Lens</td>
+          <td>Email</td>
+          <td><span class="badge red">Not Available</span></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <!-- SLIDE 8: CONTACT LENS -->
+  <div class="slide content-white" style="justify-content:flex-start;padding-top:48px">
+    <div class="eyebrow">Contact Lens for Amazon Connect</div>
+    <h2>The core of QM in Connect</h2>
+    <p class="lead">Contact Lens provides ML-powered analysis of every interaction — auditing <strong style="color:#EA0B8C">100% of live phone and chat contacts</strong> and surfacing sentiment, key phrases, compliance flags, and evaluation scores without manual sampling.</p>
+    <div class="tooling-grid">
+      <div class="tool-block">
+        <h4>Real-Time Capabilities</h4>
+        <ul>
+          <li>Live sentiment trend per speaker</li>
+          <li>Issue &amp; outcome detection mid-call</li>
+          <li>Supervisor alerts on negative sentiment spikes</li>
+          <li>Real-time category rule matching</li>
+          <li>Agent Assist suggestions (Q in Connect)</li>
+        </ul>
+      </div>
+      <div class="tool-block">
+        <h4>Post-Contact Capabilities</h4>
+        <ul>
+          <li>Full transcript with speaker labels</li>
+          <li>AI-generated contact summary</li>
+          <li>Automated evaluation scoring</li>
+          <li>Manual QM form completion by supervisors</li>
+          <li>Performance trend dashboards per agent</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- SLIDE 9: DIVIDER -->
+  <div class="slide divider-slide">
+    <div class="tag">Section 03</div>
+    <h2>Key<br><span style="color:#f4769a">Limitations</span></h2>
+  </div>
+
+  <!-- SLIDE 10: LIMITATIONS -->
+  <div class="slide content-white" style="justify-content:flex-start;padding-top:40px">
+    <div class="eyebrow">Where the Platform Falls Short</div>
+    <h2>Current limitations to plan around</h2>
+    <div class="limit-grid">
+      <div class="limit-card">
+        <h4>No Automated Email Evaluations</h4>
+        <p>Connect does not support automated QM for email interactions. Email contacts can only be audited manually, limiting scalability of QM coverage.</p>
+      </div>
+      <div class="limit-card">
+        <h4>Screen Recording — Limited GA</h4>
+        <p>Screen capture is only available for the softphone CCP in preview. Native desktop app and third-party CTI integrations are not yet supported.</p>
+      </div>
+      <div class="limit-card">
+        <h4>Weighted Section Scoring</h4>
+        <p>Custom weighting per scorecard section is constrained. Complex rubrics (e.g., auto-fail questions) require workarounds in form design.</p>
+      </div>
+      <div class="limit-card">
+        <h4>Limited Reporting Granularity</h4>
+        <p>Connect cannot surface scoring trends by Submission or Resolution Reason, restricting the depth of insights available from automated reviews. Additionally, Connect dashboards are limited to 3 months of historical data.</p>
+      </div>
+      <div class="limit-card">
+        <h4>No Automatic Ticket Assignment for QA Reviewers</h4>
+        <p>Connect lacks native QA ticket assignment, requiring a manual Google Sheet workaround powered by Mode data. This introduces inefficiency and compromises true randomization of audited samples.</p>
+      </div>
+      <div class="limit-card">
+        <h4>No Native Integration with Internal Tools</h4>
+        <p>Connect does not integrate with Lyft tools (Compass, AirControl), leaving a significant portion of interactions outside AI scoring coverage.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- SLIDE 11: DIVIDER -->
+  <div class="slide divider-slide">
+    <div class="tag">Section 04</div>
+    <h2>Agent &amp; Supervisor<br><span class="purple">Tooling</span></h2>
+  </div>
+
+  <!-- SLIDE 12: TOOLING -->
+  <div class="slide content-white" style="justify-content:flex-start;padding-top:40px">
+    <div class="eyebrow">Supervisor &amp; Agent Experience</div>
+    <h2>How QM surfaces in day-to-day workflows</h2>
+    <div class="tooling-grid">
+      <div>
+        <div class="tool-block" style="margin-bottom:16px">
+          <h4>Supervisor – Contact Lens Console</h4>
+          <ul>
+            <li>Filter contacts by sentiment score, category, or agent</li>
+            <li>View completed evaluations &amp; scores</li>
+            <li>Send feedback directly to agent via email</li>
+            <li>Monitor real-time queue &amp; sentiment dashboard</li>
+          </ul>
+        </div>
+        <div class="tool-block">
+          <h4>Ops / Admin – Reporting</h4>
+          <ul>
+            <li>Aggregate evaluation score trends by team</li>
+            <li>Contact Lens → QuickSight for custom reports</li>
+            <li>API access for data lake / BI integration</li>
+          </ul>
+        </div>
+      </div>
+      <div class="mock-screen">
+        <div class="mock-bar">Contact Lens — Evaluation Detail</div>
+        <div class="mock-row"><span class="mock-key">Contact ID</span><span>abc-1234-xyz</span></div>
+        <div class="mock-row"><span class="mock-key">Agent</span><span>J. Martinez</span></div>
+        <div class="mock-row"><span class="mock-key">Duration</span><span>7 min 42 sec</span></div>
+        <div class="mock-row"><span class="mock-key">Sentiment (Customer)</span><span style="color:#c0392b">Negative → Neutral</span></div>
+        <div class="mock-row"><span class="mock-key">Sentiment (Agent)</span><span style="color:#1a7a3a">Positive</span></div>
+        <div class="mock-row"><span class="mock-key">Categories Flagged</span><span style="color:#b35c00">Escalation Risk</span></div>
+        <div class="mock-row"><span class="mock-key">Evaluation Score</span><span style="color:#1a7a3a">86 / 100</span></div>
+        <div class="mock-row"><span class="mock-key">Evaluator</span><span>S. Patel (Supervisor)</span></div>
+        <div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap">
+          <span class="badge green">Evaluation Sent to Agent</span>
+          <span class="badge amber">Screen Recording Pending</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- SLIDE 13: DIVIDER -->
+  <div class="slide divider-slide">
+    <div class="tag">Section 05</div>
+    <h2>Early<br><span class="pink">Findings</span></h2>
+  </div>
+
+  <!-- SLIDE 14: FINDINGS -->
+  <div class="slide content-white" style="justify-content:flex-start;padding-top:40px">
+    <div class="eyebrow">Pilot Benchmarks</div>
+    <h2>What we're seeing in early QM deployments</h2>
+    <div class="stat-grid" style="margin-bottom:18px">
+      <div class="stat-card">
+        <h3 class="placeholder-num">[XX%]</h3>
+        <p class="placeholder-text">[Stat description — e.g. % of contacts transcribed and analyzed]</p>
+      </div>
+      <div class="stat-card">
+        <h3 class="placeholder-num">[XX%]</h3>
+        <p class="placeholder-text">[Stat description — e.g. % of contacts triggering supervisor alerts]</p>
+      </div>
+      <div class="stat-card">
+        <h3 class="placeholder-num">[XXX]</h3>
+        <p class="placeholder-text">[Stat description — e.g. total evaluations completed in first X days]</p>
+      </div>
+    </div>
+    <div class="findings-grid">
+      <div class="finding-card positive">
+        <div class="find-label">✓ Positive Signals</div>
+        <ul>
+          <li class="placeholder-text">[Positive finding #1]</li>
+          <li class="placeholder-text">[Positive finding #2]</li>
+          <li class="placeholder-text">[Positive finding #3]</li>
+          <li class="placeholder-text">[Positive finding #4]</li>
+        </ul>
+      </div>
+      <div class="finding-card negative">
+        <div class="find-label">✗ Pain Points</div>
+        <ul>
+          <li class="placeholder-text">[Pain point #1]</li>
+          <li class="placeholder-text">[Pain point #2]</li>
+          <li class="placeholder-text">[Pain point #3]</li>
+          <li class="placeholder-text">[Pain point #4]</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- SLIDE 15: ROADMAP -->
+  <div class="slide content-white" style="justify-content:flex-start;padding-top:48px">
+    <div class="eyebrow">Looking Ahead</div>
+    <h2>Roadmap &amp; recommended next steps</h2>
+    <p class="lead" style="color:#ccc">[Add context or summary for this slide]</p>
+    <div class="roadmap">
+      <div class="rm-item">
+        <div class="rm-label" style="color:#ccc">[Phase 1]</div>
+        <div class="rm-dot" style="background:#ddd;box-shadow:0 0 0 2px #ddd"></div>
+        <div class="rm-title" style="color:#ccc">[Milestone title]</div>
+        <div class="rm-desc" style="color:#ddd">[Milestone description]</div>
+      </div>
+      <div class="rm-item">
+        <div class="rm-label" style="color:#ccc">[Phase 2]</div>
+        <div class="rm-dot" style="background:#ddd;box-shadow:0 0 0 2px #ddd"></div>
+        <div class="rm-title" style="color:#ccc">[Milestone title]</div>
+        <div class="rm-desc" style="color:#ddd">[Milestone description]</div>
+      </div>
+      <div class="rm-item">
+        <div class="rm-label" style="color:#ccc">[Phase 3]</div>
+        <div class="rm-dot" style="background:#ddd;box-shadow:0 0 0 2px #ddd"></div>
+        <div class="rm-title" style="color:#ccc">[Milestone title]</div>
+        <div class="rm-desc" style="color:#ddd">[Milestone description]</div>
+      </div>
+      <div class="rm-item">
+        <div class="rm-label" style="color:#ccc">[Phase 4]</div>
+        <div class="rm-dot" style="background:#ddd;box-shadow:0 0 0 2px #ddd"></div>
+        <div class="rm-title" style="color:#ccc">[Milestone title]</div>
+        <div class="rm-desc" style="color:#ddd">[Milestone description]</div>
+      </div>
+    </div>
+    <div class="callout-box" style="background:#f9f9f9;border-left-color:#ddd">
+      <p style="color:#ccc">[Add callout or mitigation note here]</p>
+    </div>
+  </div>
+
+</div>
+
+<div class="nav">
+  <button class="dark" onclick="changeSlide(-1)">← Prev</button>
+  <button class="dark" onclick="changeSlide(1)">Next →</button>
+</div>
+<div class="slide-counter" id="counter" style="color:#999"></div>
+
+<script>
+  let cur = 0;
+  const slides = document.querySelectorAll('.slide');
+  const counter = document.getElementById('counter');
+  function show(n){
+    slides[cur].classList.remove('active');
+    cur = (n + slides.length) % slides.length;
+    slides[cur].classList.add('active');
+    counter.textContent = (cur+1) + ' / ' + slides.length;
+    const isDark = slides[cur].classList.contains('divider-slide') || slides[cur].classList.contains('content-dark');
+    document.querySelectorAll('.nav button').forEach(b => {
+      b.classList.toggle('dark', !isDark);
+      b.style.color = isDark ? '#fff' : '#333';
+    });
+    counter.style.color = isDark ? 'rgba(255,255,255,.4)' : '#aaa';
+  }
+  function changeSlide(dir){ show(cur + dir); }
+  document.addEventListener('keydown', e => {
+    if(e.key==='ArrowRight'||e.key==='ArrowDown') changeSlide(1);
+    if(e.key==='ArrowLeft'||e.key==='ArrowUp') changeSlide(-1);
+  });
+  counter.textContent = '1 / ' + slides.length;
+</script>
+</body>
+</html>
